@@ -4,7 +4,14 @@ import {
   type InitProgressReport,
   type MLCEngine,
 } from "@mlc-ai/web-llm";
-import { buildMessages, citedPassages, type Passage } from "../rag.ts";
+import {
+  buildMessages,
+  buildRouteMessages,
+  citedPassages,
+  type Message,
+  type Passage,
+  parseRoute,
+} from "../rag.ts";
 import { hammingTopN, rescore, toBits } from "../vector-search.ts";
 import { openStore } from "./store.ts";
 
@@ -29,6 +36,22 @@ export function loadModels(onProgress?: (report: InitProgressReport) => void) {
   });
 
   return engine;
+}
+
+// The question to search for, or null to answer without a search. Short
+// reply ("SEARCH: <question>" or "NONE"), so max_tokens keeps a rambling
+// reply from costing seconds on the phone.
+export async function route(message: string, history: Message[]) {
+  const models = await loadModels();
+
+  const { choices } = await models.chat.completions.create({
+    model: CHAT_MODEL,
+    messages: buildRouteMessages(message, history),
+    temperature: 0,
+    max_tokens: 60,
+  });
+
+  return parseRoute(choices[0].message.content ?? "", message);
 }
 
 // Arctic prefixes queries only (same as eval/search-eval.ts). The vector

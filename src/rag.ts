@@ -99,3 +99,68 @@ export function citedPassages(reply: string, passages: Passage[]) {
     .map((n) => passages[n - 1])
     .filter((passage) => passage !== undefined);
 }
+
+// The router: one short call before each chat message decides whether to
+// search, and rewrites a follow-up ("when was he born?") into a question the
+// embedder can use on its own. Reply format: "SEARCH: <question>" or "NONE".
+const ROUTE_PROMPT = `You decide if a chat message needs a Wikipedia search.
+Reply with one line only, in one of these two forms:
+SEARCH: <the message as a question that makes sense without the conversation>
+NONE
+Use SEARCH for any question about facts: people, places, things, events, dates, numbers.
+Use NONE for greetings, thanks, and requests to change or explain the previous answer.`;
+
+// The conversation goes in as text inside one user message, so the model
+// labels it instead of carrying on with the chat.
+function routeMessage(message: string, history: Message[]): Message {
+  const conversation = history
+    .map(
+      ({ role, content }) =>
+        `${role === "user" ? "User" : "Assistant"}: ${content}`,
+    )
+    .join("\n");
+
+  return {
+    role: "user",
+    content: `Conversation:\n${conversation || "(none)"}\n\nMessage: ${message}`,
+  };
+}
+
+// Few-shot turns about made-up content, like EXAMPLE_PASSAGES above.
+const ROUTE_HISTORY: Message[] = [
+  { role: "user", content: "Who founded Quillby?" },
+  { role: "assistant", content: "Quillby was founded by Ole Jensen [2]." },
+];
+
+const ROUTE_EXAMPLES: [string, Message[], string][] = [
+  ["When was he born?", ROUTE_HISTORY, "SEARCH: When was Ole Jensen born?"],
+  ["Thanks!", [], "NONE"],
+  ["Say that more simply.", ROUTE_HISTORY, "NONE"],
+  [
+    "How long is Brindle Creek?",
+    ROUTE_HISTORY,
+    "SEARCH: How long is Brindle Creek?",
+  ],
+];
+
+export function buildRouteMessages(
+  message: string,
+  history: Message[],
+): Message[] {
+  return [
+    { role: "system", content: ROUTE_PROMPT },
+    ...ROUTE_EXAMPLES.flatMap(([example, exampleHistory, reply]): Message[] => [
+      routeMessage(example, exampleHistory),
+      { role: "assistant", content: reply },
+    ]),
+    routeMessage(message, history),
+  ];
+}
+
+// The search question, or null for no search. Only a clear "NONE" skips the
+// search: a garbled reply searches with the message as it is, since answering
+// a fact from the 1B model's memory is the worse mistake.
+export function parseRoute(reply: string, message: string) {
+  if (/^\s*NONE\b/i.test(reply)) return null;
+  return reply.match(/SEARCH:\s*(.+)/i)?.[1].trim() || message;
+}
