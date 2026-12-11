@@ -56,15 +56,35 @@ function userMessage(question: string, passages: Passage[]): Message {
   };
 }
 
+// history: earlier chat turns as plain text, without their passages (they
+// would cost ~1,500 prompt tokens each). rag-eval sends none.
 export function buildMessages(
   question: string,
   passages: Passage[],
+  history: Message[] = [],
 ): Message[] {
   return [
     { role: "system", content: SYSTEM_PROMPT },
     userMessage(EXAMPLE_QUESTION, EXAMPLE_PASSAGES),
     { role: "assistant", content: EXAMPLE_ANSWER },
+    ...history,
     userMessage(question, passages),
+  ];
+}
+
+// For messages the router sends without a search: small talk, or work on an
+// earlier answer ("say it more simply"). No passages, so no citations.
+const CHAT_SYSTEM_PROMPT = `You are a friendly assistant in a chat about Wikipedia articles.
+Reply briefly. If the user asks for a fact you are not sure about, say so.`;
+
+export function buildChatMessages(
+  message: string,
+  history: Message[],
+): Message[] {
+  return [
+    { role: "system", content: CHAT_SYSTEM_PROMPT },
+    ...history,
+    { role: "user", content: message },
   ];
 }
 
